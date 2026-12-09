@@ -92,11 +92,11 @@ class Database:
                 (key, str(value)),
             )
 
-    def add_clip(self, streamer: str, path: Path, duration: int) -> None:
+    def add_clip(self, streamer: str, path: Path, duration: int, viral_score: int | None = None, status: str = "ready") -> None:
         with self.connect() as db:
             db.execute(
-                "INSERT OR IGNORE INTO clips(streamer,path,duration,created_at) VALUES(?,?,?,?)",
-                (streamer, str(path), duration, datetime.now(timezone.utc).isoformat()),
+                "INSERT OR IGNORE INTO clips(streamer,path,duration,created_at,viral_score,status) VALUES(?,?,?,?,?,?)",
+                (streamer, str(path), duration, datetime.now(timezone.utc).isoformat(), viral_score, status),
             )
 
     def list_clips(self):

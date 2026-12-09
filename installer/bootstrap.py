@@ -10,7 +10,7 @@ from pathlib import Path
 
 
 APP_NAME = "MaxMobille Kick Live Clipper"
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 
 
 def message(text: str, title: str = APP_NAME, flags: int = 0x40) -> None:

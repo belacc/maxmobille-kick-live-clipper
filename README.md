@@ -2,7 +2,7 @@
 
 Windows desktop aplikacija za autorizirano snimanje Kick livestreamova, rolling buffer i brzo spremanje klipova dok je stream još uživo.
 
-## Što radi verzija 0.1.0
+## Što radi verzija 0.2.0
 
 - PySide6 dark-mode sučelje koje ostaje responzivno tijekom snimanja i izvoza.
 - Neograničen popis streamera u SQLite bazi.
@@ -11,11 +11,15 @@ Windows desktop aplikacija za autorizirano snimanje Kick livestreamova, rolling 
 - Podesiv buffer od 2 do 60 minuta i automatsko brisanje starih segmenata.
 - Automatski reconnect s eksponencijalnim čekanjem.
 - Ručno spremanje posljednjih 15/30/60/90/120 sekundi bez prekidanja snimanja.
+- Manual Clipper automatski pokreće buffer, pokazuje napredak i izvozi čim ima dovoljno materijala.
+- Auto Clipper lokalno prati relativne audio skokove i promjene scena, koristi cooldown i sprema razlog odabira.
+- Testno okidanje automatskog klipa za provjeru cijelog toka.
+- Novi profesionalni dashboard, statusne kartice, jasni LIVE indikatori i redizajnirana biblioteka klipova.
 - Organizacija `streamer/datum/001/original.mp4` uz `metadata.json`.
 - System tray, STOP ALL, log, CPU/RAM/disk statistika i provjera komponenti.
 - Provjera novih verzija preko službenog GitHub Releases API-ja.
 
-AI detekcija, Whisper titlovi, vertikalni render, analiza chata i puni video editor nisu lažno prikazani kao gotovi; planirani su za sljedeće faze nakon stabilizacije snimanja.
+Whisper titlovi, napredna semantička AI analiza, vertikalni render, analiza chata i puni video editor planirani su za sljedeće faze. Trenutni Auto Clipper je funkcionalni lokalni audio/scene detektor.
 
 ## Pokretanje iz izvornog koda
 

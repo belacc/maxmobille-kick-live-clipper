@@ -17,6 +17,6 @@ def test_database_roundtrip(tmp_path: Path):
 
 
 def test_update_version():
-    assert update_available(Release("0.2.0", "", None))
-    assert not update_available(Release("0.1.0", "", None))
+    assert update_available(Release("0.3.0", "", None))
+    assert not update_available(Release("0.2.0", "", None))
 

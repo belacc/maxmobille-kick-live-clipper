@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -10,6 +12,15 @@ from pathlib import Path
 from typing import Callable
 
 from streamlink import Streamlink
+
+
+def probe_duration(path: Path) -> float:
+    command = ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(path)]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=15, creationflags=0x08000000)
+        return float(result.stdout.strip()) if result.returncode == 0 else 0.0
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return 0.0
 
 
 class StreamRecorder:
@@ -25,10 +36,25 @@ class StreamRecorder:
         self._thread: threading.Thread | None = None
         self._process: subprocess.Popen | None = None
         self.online = False
+        self.last_error = ""
+        self._duration_cache: dict[str, float] = {}
 
     @property
     def running(self) -> bool:
         return bool(self._thread and self._thread.is_alive())
+
+    @property
+    def buffer_seconds(self) -> int:
+        files = sorted(self.cache_dir.glob("segment-*.ts"), key=lambda path: path.stat().st_mtime)
+        closed = files[:-1]
+        if not closed:
+            return 0
+        live_names = {path.name for path in closed}
+        self._duration_cache = {name: value for name, value in self._duration_cache.items() if name in live_names}
+        for path in closed:
+            if path.name not in self._duration_cache:
+                self._duration_cache[path.name] = probe_duration(path)
+        return max(0, int(sum(self._duration_cache.values())))
 
     def start(self) -> None:
         if self.running:
@@ -67,16 +93,18 @@ class StreamRecorder:
                 if self.online:
                     self.log(f"[LIVE] {self.username} više nije dostupan.")
                 self.online = False
+                self.last_error = "Stream nije online ili ga Streamlink ne može otvoriti."
                 self._stop.wait(min(backoff, 60))
                 backoff = min(backoff * 2, 60)
                 continue
             backoff = 5
             self.online = True
+            self.last_error = ""
             self.log(f"[LIVE] {self.username} je online. [BUFFER] Snimanje aktivno.")
             pattern = str(self.cache_dir / "segment-%Y%m%d-%H%M%S.ts")
             command = [
                 "ffmpeg", "-hide_banner", "-loglevel", "warning", "-i", url,
-                "-map", "0", "-c", "copy", "-f", "segment", "-segment_time", "6",
+                "-map", "0:v:0", "-map", "0:a?", "-c", "copy", "-f", "segment", "-segment_time", "6",
                 "-reset_timestamps", "1", "-strftime", "1", pattern,
             ]
             try:
@@ -85,6 +113,9 @@ class StreamRecorder:
                     self.prune()
                 if self._stop.is_set() and self._process.poll() is None:
                     self._process.terminate()
+                elif self._process.returncode not in (0, None):
+                    self.last_error = "FFmpeg je neočekivano prekinuo snimanje; pokušavam reconnect."
+                    self.log(f"[ERROR] {self.username}: {self.last_error}")
             except OSError as exc:
                 self.log(f"[ERROR] FFmpeg za {self.username}: {exc}")
             finally:
@@ -107,13 +138,27 @@ class ClipExporter:
     def __init__(self, output_root: Path):
         self.output_root = output_root
 
-    def export_last(self, username: str, cache_dir: Path, seconds: int) -> Path:
+    @staticmethod
+    def _duration(path: Path) -> float:
+        return probe_duration(path) or 6.0
+
+    def export_last(self, username: str, cache_dir: Path, seconds: int, metadata: dict | None = None) -> Path:
         files = sorted(cache_dir.glob("segment-*.ts"), key=lambda p: p.stat().st_mtime)
         if not files:
             raise RuntimeError("Buffer još nema video segmenata.")
-        cutoff = time.time() - seconds - 8
-        selected = [p for p in files if p.stat().st_mtime >= cutoff]
-        selected = selected or files[-1:]
+        if len(files) > 1:
+            files = files[:-1]  # posljednji segment FFmpeg možda još zapisuje
+        selected: list[Path] = []
+        total = 0.0
+        for path in reversed(files):
+            duration = self._duration(path)
+            selected.append(path.resolve())
+            total += duration
+            if total >= seconds + 6:
+                break
+        selected.reverse()
+        if total < min(seconds, 12):
+            raise RuntimeError(f"Buffer ima samo oko {int(total)}s videa. Pričekaj još malo.")
         now = datetime.now()
         day_dir = self.output_root / username / now.strftime("%Y-%m-%d")
         day_dir.mkdir(parents=True, exist_ok=True)
@@ -121,17 +166,17 @@ class ClipExporter:
         clip_dir = day_dir / f"{sequence:03d}"
         clip_dir.mkdir()
         concat = clip_dir / "segments.txt"
-        concat.write_text("".join(f"file '{p.as_posix()}'\n" for p in selected), encoding="utf-8")
+        concat.write_text("".join(f"file '{p.as_posix().replace(chr(39), chr(39) + chr(92) + chr(39) + chr(39))}'\n" for p in selected), encoding="utf-8")
         output = clip_dir / "original.mp4"
-        command = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(concat), "-t", str(seconds), "-c", "copy", "-movflags", "+faststart", str(output)]
+        offset = max(0.0, total - seconds)
+        command = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(concat.resolve()), "-ss", f"{offset:.3f}", "-t", str(seconds), "-map", "0:v:0", "-map", "0:a?", "-c", "copy", "-avoid_negative_ts", "make_zero", "-movflags", "+faststart", str(output.resolve())]
         result = subprocess.run(command, capture_output=True, text=True, timeout=max(60, seconds * 2), creationflags=0x08000000)
         concat.unlink(missing_ok=True)
         if result.returncode != 0:
             shutil.rmtree(clip_dir, ignore_errors=True)
             raise RuntimeError(result.stderr.strip() or "FFmpeg nije uspio napraviti klip.")
-        (clip_dir / "metadata.json").write_text(
-            '{\n  "streamer": "' + username + '",\n  "duration": ' + str(seconds) + ',\n  "status": "ready"\n}\n',
-            encoding="utf-8",
-        )
+        details = {"streamer": username, "duration": seconds, "status": "ready", "created_at": datetime.now().isoformat()}
+        details.update(metadata or {})
+        (clip_dir / "metadata.json").write_text(json.dumps(details, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         return output
 
