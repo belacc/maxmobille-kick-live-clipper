@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -21,9 +22,9 @@ from PySide6.QtWidgets import (
 from ..auto_clipper import AutoClipEngine
 from ..db import Database
 from ..doctor import checks
-from ..paths import CACHE_DIR, DEFAULT_OUTPUT_DIR, ensure_dirs
+from ..paths import CACHE_DIR, DATA_DIR, DEFAULT_OUTPUT_DIR, ensure_dirs
 from ..streaming import ClipExporter, StreamRecorder
-from ..updater import latest_release, repository, update_available
+from ..updater import Release, download_installer, latest_release, repository, update_available
 from .theme import APP_STYLE
 from .widgets import Card, StatCard, StatusPill
 
@@ -38,7 +39,9 @@ class Bridge(QObject):
     refresh = Signal()
     clip_done = Signal(str, int, str, int, str)
     error = Signal(str)
-    update = Signal(str, str)
+    update = Signal(object)
+    update_progress = Signal(int, str)
+    update_ready = Signal(str)
     manual_progress = Signal(str, int, int, str)
 
 
@@ -53,6 +56,8 @@ class MainWindow(QMainWindow):
         self.bridge.clip_done.connect(self._clip_saved)
         self.bridge.error.connect(lambda text: QMessageBox.critical(self, "Klip nije napravljen", text))
         self.bridge.update.connect(self._show_update)
+        self.bridge.update_progress.connect(self._update_progress)
+        self.bridge.update_ready.connect(self._update_ready)
         self.bridge.manual_progress.connect(self._manual_progress)
         self.recorders: dict[str, StreamRecorder] = {}
         self.auto_engines: dict[str, AutoClipEngine] = {}
@@ -198,6 +203,8 @@ class MainWindow(QMainWindow):
         output_row = QHBoxLayout(); self.output_edit = QLineEdit(self.db.setting("output_dir", str(DEFAULT_OUTPUT_DIR))); choose = QPushButton("Odaberi"); choose.clicked.connect(self.choose_output); output_row.addWidget(self.output_edit); output_row.addWidget(choose); form.addRow("Output folder", output_row)
         self.buffer_spin = QSpinBox(); self.buffer_spin.setRange(2, 60); self.buffer_spin.setSuffix(" min"); self.buffer_spin.setValue(int(self.db.setting("buffer_minutes", "10"))); form.addRow("Rolling buffer", self.buffer_spin)
         self.repo_edit = QLineEdit(self.db.setting("github_repo", "belacc/maxmobille-kick-live-clipper")); form.addRow("GitHub updates", self.repo_edit)
+        update_row = QHBoxLayout(); self.update_button = QPushButton("↻  PROVJERI NADOGRADNJE"); self.update_button.clicked.connect(lambda: self.check_updates(manual=True)); self.update_label = QLabel("Automatska provjera pri pokretanju", objectName="muted"); update_row.addWidget(self.update_button); update_row.addWidget(self.update_label, 1); form.addRow("Nadogradnja", update_row)
+        self.update_bar = QProgressBar(); self.update_bar.setRange(0, 100); self.update_bar.setValue(0); self.update_bar.hide(); form.addRow("Download", self.update_bar)
         save = QPushButton("SAČUVAJ POSTAVKE", objectName="primary"); save.clicked.connect(self.save_settings); form.addRow(save); box.addWidget(card)
         diagnostic = Card(); dbox = QVBoxLayout(diagnostic); dbox.setContentsMargins(18, 16, 18, 18); dbox.addWidget(QLabel("Dijagnostika računala", objectName="sectionTitle")); self.doctor_label = QLabel("Pokreni provjeru za FFmpeg, NVENC, Streamlink i NVIDIA GPU.", objectName="muted"); self.doctor_label.setWordWrap(True); dbox.addWidget(self.doctor_label); doctor = QPushButton("Pokreni provjeru"); doctor.clicked.connect(self.run_doctor_ui); dbox.addWidget(doctor); box.addWidget(diagnostic); box.addStretch(); return page
 
@@ -366,17 +373,55 @@ class MainWindow(QMainWindow):
     def run_doctor_ui(self):
         self.doctor_label.setText("\n".join(f"{'✓' if ok else '✗'}  {name}: {detail}" for name, ok, detail in checks()))
 
-    def check_updates(self):
+    def check_updates(self, manual: bool = False):
         repo = repository(self.db.setting("github_repo", ""))
+        self.bridge.update_progress.emit(0, "Provjeravam GitHub Releases...")
         def work():
             try:
                 release = latest_release(repo)
-                if release and update_available(release): self.bridge.update.emit(release.version, release.installer_url or release.page_url)
-            except Exception as exc: self.bridge.log.emit(f"[UPDATE] Provjera nije uspjela: {exc}")
+                if release and update_available(release):
+                    self.bridge.update.emit(release)
+                else:
+                    self.bridge.update_progress.emit(100, "Aplikacija je ažurna.")
+                    if manual: self.bridge.log.emit("[UPDATE] Koristiš najnoviju verziju.")
+            except Exception as exc:
+                self.bridge.update_progress.emit(0, f"Provjera nije uspjela: {exc}")
+                self.bridge.log.emit(f"[UPDATE] Provjera nije uspjela: {exc}")
         threading.Thread(target=work, daemon=True).start()
 
-    def _show_update(self, version: str, url: str):
-        if QMessageBox.question(self, "Dostupna nadogradnja", f"Dostupna je verzija {version}. Otvoriti preuzimanje?") == QMessageBox.Yes: webbrowser.open(url)
+    def _show_update(self, release: Release):
+        self.update_label.setText(f"Dostupna verzija {release.version}")
+        if QMessageBox.question(self, "Dostupna nadogradnja", f"Dostupna je verzija {release.version}. Preuzeti i instalirati sada?") != QMessageBox.Yes:
+            return
+        if not release.installer_url:
+            webbrowser.open(release.page_url); return
+        self.update_button.setEnabled(False); self.update_bar.show(); self.update_bar.setValue(0)
+        destination = DATA_DIR / "updates" / f"MaxMobilleKickClipper-{release.version}-Setup.exe"
+        def work():
+            try:
+                def report(done: int, total: int):
+                    percent = int(done * 100 / total) if total else 0
+                    self.bridge.update_progress.emit(percent, f"Preuzimam {done / 1048576:.1f} / {total / 1048576:.1f} MB" if total else f"Preuzimam {done / 1048576:.1f} MB")
+                path = download_installer(release, destination, report)
+                self.bridge.update_ready.emit(str(path))
+            except Exception as exc:
+                self.bridge.update_progress.emit(0, f"Download nije uspio: {exc}")
+                self.bridge.error.emit(f"Nadogradnja nije preuzeta.\n\n{exc}")
+        threading.Thread(target=work, daemon=True).start()
+
+    def _update_progress(self, percent: int, text: str):
+        self.update_label.setText(text); self.update_bar.setValue(max(0, min(100, percent)))
+        if percent >= 100 and "ažurna" in text: self.update_bar.hide()
+
+    def _update_ready(self, path: str):
+        self.update_button.setEnabled(True); self.update_bar.setValue(100); self.update_label.setText("Download završen i SHA-256 potvrđen.")
+        if QMessageBox.question(self, "Nadogradnja je spremna", "Installer je sigurno preuzet i provjeren. Instalirati sada? Aplikacija će se zatvoriti.") != QMessageBox.Yes:
+            return
+        try:
+            subprocess.Popen([path, "--update"], creationflags=0x08000000)
+            self.tray.hide(); QApplication.quit()
+        except OSError as exc:
+            QMessageBox.critical(self, "Installer se ne može pokrenuti", str(exc))
 
     def closeEvent(self, event: QCloseEvent):
         event.ignore(); self.hide(); self.tray.showMessage("MaxMobille Clipper", "Aplikacija nastavlja raditi u system trayu.")

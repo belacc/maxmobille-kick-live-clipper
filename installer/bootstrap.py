@@ -5,12 +5,13 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import winreg
 from pathlib import Path
 
 
 APP_NAME = "MaxMobille Kick Live Clipper"
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 
 
 def message(text: str, title: str = APP_NAME, flags: int = 0x40) -> None:
@@ -58,6 +59,8 @@ def desktop_folder() -> Path:
 def main() -> int:
     silent = "--silent" in sys.argv
     try:
+        if "--update" in sys.argv:
+            time.sleep(3)  # dopusti staroj verziji aplikacije da se potpuno ugasi
         bundle = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
         payload = bundle / "payload"
         if not payload.exists():

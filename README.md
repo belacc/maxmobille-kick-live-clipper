@@ -2,7 +2,7 @@
 
 Windows desktop aplikacija za autorizirano snimanje Kick livestreamova, rolling buffer i brzo spremanje klipova dok je stream još uživo.
 
-## Što radi verzija 0.2.0
+## Što radi verzija 0.2.1
 
 - PySide6 dark-mode sučelje koje ostaje responzivno tijekom snimanja i izvoza.
 - Neograničen popis streamera u SQLite bazi.
@@ -15,6 +15,8 @@ Windows desktop aplikacija za autorizirano snimanje Kick livestreamova, rolling 
 - Auto Clipper lokalno prati relativne audio skokove i promjene scena, koristi cooldown i sprema razlog odabira.
 - Testno okidanje automatskog klipa za provjeru cijelog toka.
 - Novi profesionalni dashboard, statusne kartice, jasni LIVE indikatori i redizajnirana biblioteka klipova.
+- Ugrađeni updater preuzima Setup.exe unutar aplikacije, prikazuje napredak, provjerava veličinu i SHA-256 te pokreće instalaciju.
+- Ručna provjera nadogradnji dostupna je u Admin Panelu.
 - Organizacija `streamer/datum/001/original.mp4` uz `metadata.json`.
 - System tray, STOP ALL, log, CPU/RAM/disk statistika i provjera komponenti.
 - Provjera novih verzija preko službenog GitHub Releases API-ja.

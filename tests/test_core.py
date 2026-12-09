@@ -1,7 +1,8 @@
 from pathlib import Path
+import hashlib
 
 from maxmobille.db import Database, normalize_username
-from maxmobille.updater import Release, update_available
+from maxmobille.updater import Release, download_installer, update_available
 
 
 def test_normalize_username():
@@ -18,5 +19,15 @@ def test_database_roundtrip(tmp_path: Path):
 
 def test_update_version():
     assert update_available(Release("0.3.0", "", None))
-    assert not update_available(Release("0.2.0", "", None))
+    assert not update_available(Release("0.2.1", "", None))
+
+
+def test_verified_installer_download(tmp_path: Path):
+    source = tmp_path / "source.exe"
+    source.write_bytes(b"safe installer payload")
+    digest = "sha256:" + hashlib.sha256(source.read_bytes()).hexdigest()
+    release = Release("9.9.9", "", source.as_uri(), source.stat().st_size, digest)
+    target = tmp_path / "downloaded.exe"
+    assert download_installer(release, target) == target
+    assert target.read_bytes() == source.read_bytes()
 
