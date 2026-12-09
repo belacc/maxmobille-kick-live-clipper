@@ -126,7 +126,7 @@ class MainWindow(QMainWindow):
         page, box = self._page("Admin Panel"); form = QFormLayout()
         output_row = QHBoxLayout(); self.output_edit = QLineEdit(self.db.setting("output_dir", str(DEFAULT_OUTPUT_DIR))); choose = QPushButton("Odaberi"); choose.clicked.connect(self.choose_output); output_row.addWidget(self.output_edit); output_row.addWidget(choose); form.addRow("Output folder", output_row)
         self.buffer_spin = QSpinBox(); self.buffer_spin.setRange(2, 60); self.buffer_spin.setValue(int(self.db.setting("buffer_minutes", "10"))); form.addRow("Rolling buffer (min)", self.buffer_spin)
-        self.repo_edit = QLineEdit(self.db.setting("github_repo", "")); self.repo_edit.setPlaceholderText("owner/repository"); form.addRow("GitHub repository", self.repo_edit)
+        self.repo_edit = QLineEdit(self.db.setting("github_repo", "belacc/maxmobille-kick-live-clipper")); self.repo_edit.setPlaceholderText("owner/repository"); form.addRow("GitHub repository", self.repo_edit)
         save = QPushButton("Sačuvaj postavke", objectName="primary"); save.clicked.connect(self.save_settings); form.addRow(save)
         box.addLayout(form)
         self.doctor_label = QLabel(); self.doctor_label.setTextInteractionFlags(Qt.TextSelectableByMouse); box.addWidget(self.doctor_label)

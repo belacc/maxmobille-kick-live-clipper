@@ -11,6 +11,8 @@ from packaging.version import Version
 
 from . import __version__
 
+DEFAULT_REPOSITORY = "belacc/maxmobille-kick-live-clipper"
+
 
 @dataclass(frozen=True)
 class Release:
@@ -20,7 +22,7 @@ class Release:
 
 
 def repository(configured: str = "") -> str:
-    return (configured or os.getenv("GITHUB_REPOSITORY", "")).strip().strip("/")
+    return (configured or os.getenv("GITHUB_REPOSITORY", "") or DEFAULT_REPOSITORY).strip().strip("/")
 
 
 def latest_release(repo: str, timeout: int = 8) -> Release | None:
